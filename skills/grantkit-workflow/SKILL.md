@@ -114,3 +114,72 @@ Grants are stored in the directory specified by `grantkit config get grants_dir`
 - Validate frequently during editing, not just at the end
 - Use `grantkit sync watch` for real-time collaboration
 - Check `grant.yaml` for deadlines and submission requirements
+
+## Version Control with Git (Optional)
+
+GrantKit stores grants as local markdown files, which means you can track them with Git for full version history, branching, and collaboration via GitHub.
+
+### Setting Up Git for Your Grants
+
+```bash
+# Navigate to your grants directory
+cd ~/grants  # or wherever grantkit stores files
+
+# Initialize git repo
+git init
+
+# Create .gitignore (optional - exclude any local config)
+echo ".grantkit-local" > .gitignore
+
+# Initial commit
+git add .
+git commit -m "Initial grant setup"
+
+# (Optional) Push to GitHub for backup/collaboration
+gh repo create my-grants --private --source=. --push
+```
+
+### Recommended Git Workflow
+
+```bash
+# Start of work session
+grantkit sync pull              # Get latest from GrantKit cloud
+git add . && git commit -m "Sync from cloud"
+
+# ... do your editing with Claude Code, Cursor, etc ...
+
+# Before pushing back
+git add . && git commit -m "Improve broader impacts section"
+grantkit validate               # Check compliance
+grantkit sync push              # Upload to cloud
+
+# End of session
+git push                        # Backup to GitHub
+```
+
+### Branching for Draft Versions
+
+```bash
+# Create a branch for experimental changes
+git checkout -b radical-rewrite
+
+# Make big changes...
+# If they work out:
+git checkout main
+git merge radical-rewrite
+
+# If not:
+git checkout main
+git branch -D radical-rewrite
+```
+
+### Collaboration via GitHub
+
+If multiple people are working on a grant:
+
+1. Share the GitHub repo (add collaborators)
+2. Each person works on their branch
+3. Use pull requests to review changes
+4. Merge to main, then `grantkit sync push` to update cloud
+
+**Note:** GrantKit cloud is the source of truth for the web app. Git is for local version history and backup. Always `grantkit sync pull` before starting work to avoid conflicts.
