@@ -1,0 +1,17 @@
+{
+  "name": "grantkit",
+  "version": "0.1.0",
+  "description": "AI-native grant writing workflows for Claude Code. Skills and commands for working with GrantKit CLI.",
+  "author": "GrantKit",
+  "repository": "https://github.com/GrantKit/claude-code-plugin",
+  "homepage": "https://grantkit.io",
+  "keywords": [
+    "grants",
+    "nsf",
+    "research",
+    "proposal-writing",
+    "academic",
+    "grantkit"
+  ],
+  "license": "Apache-2.0"
+}
