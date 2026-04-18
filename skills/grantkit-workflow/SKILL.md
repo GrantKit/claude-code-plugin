@@ -119,9 +119,10 @@ GrantKit tracks what the cloud looked like at your last pull/push in
 teammate edited the cloud copy since you last pulled, and refuse to
 silently overwrite their work.
 
-Commit `.grantkit/state.json` alongside your grants so teammates share
-the same baseline. If you delete it, conflict detection silently
-downgrades to "trust local" on the next push until you pull fresh.
+`.grantkit/state.json` is per-machine metadata — it should be
+gitignored. Each client rebuilds its own baseline on pull. If you
+delete it, conflict detection is downgraded to "trust local" until
+the next pull establishes a fresh baseline.
 
 ## Working with Responses
 
