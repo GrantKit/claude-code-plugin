@@ -71,28 +71,57 @@ Validation checks:
 - NSF PAPPG formatting rules (80+ checks)
 - Budget arithmetic
 
-### 4. Push changes back
+### 4. Check what would happen before pushing
+
+```bash
+grantkit sync status
+```
+
+This prints a plan table of what's changed locally, what's changed on
+cloud, and whether anything conflicts. Exits 2 if conflicts exist.
+Always run this before `push` when you don't know the history.
+
+### 5. Push changes back
 
 ```bash
 grantkit sync push
 ```
 
-Or watch for changes and auto-sync:
-```bash
-grantkit sync watch
-```
+If cloud has been modified since you last pulled for any entity you're
+trying to push, `push` exits 1 with a conflict plan and does **not**
+upsert. Resolve by pulling (adopt cloud) or re-running with `--force`
+(overwrite cloud). Preview with `--dry-run` at any time.
+
+`grantkit sync watch` is still available for auto-sync during active
+editing, but prefer explicit `push` when collaborating — conflicts
+surface immediately instead of after several silent watches.
 
 ## Common Commands
 
 | Command | Description |
 |---------|-------------|
-| `grantkit sync pull` | Download grants from cloud |
-| `grantkit sync push` | Upload local changes |
+| `grantkit sync pull` | Download grants from cloud; updates baseline |
+| `grantkit sync push` | Upload local changes; blocks on conflicts |
+| `grantkit sync status` | Show local/cloud/conflict differences |
+| `grantkit sync diff` | Textual diffs for response files that differ |
+| `grantkit sync push --dry-run` | Preview a push without touching cloud |
+| `grantkit sync push --force` | Overwrite cloud even if conflicted |
 | `grantkit sync watch` | Auto-sync on file changes |
 | `grantkit validate` | Run all validation checks |
 | `grantkit validate <grant>` | Validate specific grant |
 | `grantkit status` | Show grant status and deadlines |
 | `grantkit list` | List all grants |
+
+## Conflict-safe sync baseline
+
+GrantKit tracks what the cloud looked like at your last pull/push in
+`.grantkit/state.json`. This is what lets `push` detect that a
+teammate edited the cloud copy since you last pulled, and refuse to
+silently overwrite their work.
+
+Commit `.grantkit/state.json` alongside your grants so teammates share
+the same baseline. If you delete it, conflict detection silently
+downgrades to "trust local" on the next push until you pull fresh.
 
 ## Working with Responses
 
@@ -151,7 +180,8 @@ git add . && git commit -m "Sync from cloud"
 # Before pushing back
 git add . && git commit -m "Improve broader impacts section"
 grantkit validate               # Check compliance
-grantkit sync push              # Upload to cloud
+grantkit sync status            # Confirm nothing on cloud has moved
+grantkit sync push              # Upload to cloud; blocks on conflicts
 
 # End of session
 git push                        # Backup to GitHub
