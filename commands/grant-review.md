@@ -16,6 +16,8 @@ You are reviewing a grant proposal before submission. Perform a thorough review:
    - If grant name provided, find it in the grants directory
    - If not specified, look for a grant in the current directory or ask
    - Read `grant.yaml` for metadata (deadline, program, requirements)
+   - Run `grantkit sync status -g <grant>` so the review reflects the
+     latest cloud state, not a stale local copy.
 
 2. **Check completeness**
    - List all required sections for this program type
