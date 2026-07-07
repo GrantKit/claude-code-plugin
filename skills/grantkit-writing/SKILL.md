@@ -35,12 +35,14 @@ Use this skill when writing or improving grant proposal content. Contains NSF-sp
 ### Intellectual Merit
 
 Focus on:
+
 - Scientific/technical innovation
 - Potential to advance knowledge
 - Qualifications of team
 - Adequacy of resources
 
 Strong phrases:
+
 - "This research will advance understanding of..."
 - "Novel contribution includes..."
 - "Builds on preliminary results showing..."
@@ -48,6 +50,7 @@ Strong phrases:
 ### Broader Impacts
 
 NSF cares deeply about this. Address:
+
 - Societal benefits
 - Broadening participation (underrepresented groups)
 - Educational integration
@@ -145,12 +148,24 @@ Key requirements (full list in PAPPG Chapter II):
 ## Validation Checks
 
 After writing, always run:
+
 ```bash
-grantkit validate
+grantkit check
 ```
 
-This catches:
-- Word/character limit violations
-- Missing required sections
-- Formatting issues
-- Budget arithmetic errors
+Add `--json` for machine-readable output, or `--strict` to also fail on
+warnings. This catches:
+
+- Word/character/page limit violations
+- Missing or empty required sections
+- Placeholder text left behind — including bracketed directives like
+  `[MAX: phone number]` or `[NEED INPUT]` used to flag a fact only the
+  human can supply; leave these in rather than guessing at a number or
+  decision you don't have
+- NSF PAPPG formatting and content rules (prohibited URLs/emails,
+  required Intellectual Merit / Broader Impacts statements, and more)
+- Budget arithmetic errors and funder budget caps
+- Unresolved `[@citekey]` citations against `references.bib`
+
+See the `grantkit-workflow` skill for the full rule list and the
+`/grant-improve` command for working through findings section by section.
