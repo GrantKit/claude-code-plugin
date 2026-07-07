@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    name: Validate Plugin
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate plugin.json
+        run: |
+          echo "Validating plugin.json..."
+          if ! python3 -c "import json; json.load(open('.claude-plugin/plugin.json'))"; then
+            echo "Error: plugin.json is not valid JSON"
+            exit 1
+          fi
+          echo "plugin.json is valid JSON"
+
+      - name: Check required files exist
+        run: |
+          echo "Checking required plugin files..."
+          required_files=(
+            ".claude-plugin/plugin.json"
+            "README.md"
+            "LICENSE"
+          )
+          for file in "${required_files[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "Error: Required file $file not found"
+              exit 1
+            fi
+            echo "Found: $file"
+          done
+          echo "All required files present"
+
+      - name: Validate plugin structure
+        run: |
+          echo "Validating plugin structure..."
+
+          # Check that skills have SKILL.md files
+          for skill_dir in skills/*/; do
+            if [ -d "$skill_dir" ]; then
+              skill_name=$(basename "$skill_dir")
+              if [ ! -f "${skill_dir}SKILL.md" ]; then
+                echo "Error: Skill $skill_name missing SKILL.md"
+                exit 1
+              fi
+              echo "Skill $skill_name: OK"
+            fi
+          done
+
+          # Check that commands exist as .md files
+          if [ -d "commands" ]; then
+            for cmd in commands/*.md; do
+              if [ -f "$cmd" ]; then
+                echo "Command $(basename "$cmd" .md): OK"
+              fi
+            done
+          fi
+
+          echo "Plugin structure is valid"
+
+  lint:
+    name: Lint Markdown
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install markdownlint-cli
+        run: npm install -g markdownlint-cli
+
+      - name: Lint markdown files
+        run: |
+          markdownlint '**/*.md' \
+            --ignore node_modules \
+            --disable MD013 MD033 MD041 \
+            || echo "Markdown lint warnings found (non-blocking)"
