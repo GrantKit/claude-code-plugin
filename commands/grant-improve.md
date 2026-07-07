@@ -1,58 +1,89 @@
 # Improve Grant Response
 
-Improve a specific grant response section.
+Improve a grant proposal section, driven by `grantkit check` findings.
 
 ## Usage
 
-```
-/grant-improve [section-name]
+```text
+/grant-improve [section-id]
 ```
 
 ## Prompt
 
-You are helping improve a grant proposal response. Follow these steps:
+You are helping improve a grant proposal response. GrantKit's `check` is
+the source of truth for what's wrong — read its findings before guessing.
 
-1. **Check sync state first**
+1. **Run the linter.**
+
    ```bash
-   grantkit sync status
-   ```
-   If the target section is in CONFLICT or someone has modified it on
-   cloud since the last pull, run `grantkit sync pull` (or `sync diff`
-   to inspect first) before editing. Don't spend effort on content
-   that push will reject.
-
-2. **Find the response file**
-   - If a section name was provided, look for it in the current
-     grant's `responses/` directory
-   - If no section specified, ask which section to improve
-   - Read the file to understand current content and word limit
-
-3. **Analyze the current content**
-   - Check word count vs limit
-   - Identify weak areas (vague claims, missing specifics, passive
-     voice)
-   - Note what's working well
-
-4. **Make improvements**
-   - Strengthen claims with specifics and metrics
-   - Improve clarity and flow
-   - Ensure Intellectual Merit and Broader Impacts are clearly
-     addressed (if applicable)
-   - Stay within word limit (target 95% to leave buffer)
-
-5. **Validate changes**
-   ```bash
-   grantkit validate
+   grantkit check --json <path>
    ```
 
-6. **Show diff summary**
-   - Explain what changed and why
-   - Report new word count
-   - Remind the user they can push with `grantkit sync push` (and
-     `sync push --dry-run` first if unsure).
+   Read `items[]` (`level`, `rule`, `section`, `message`). If a section
+   was named, filter to items whose `section` matches it; otherwise work
+   through sections in order of severity — errors first, then
+   `over_limit`/`empty` sections from `grantkit status`, then warnings.
+
+2. **Find the response file.** Look up the section's `file` in
+   `grant.yaml` (default `responses/<id>.md`). Read it along with its
+   `word_limit` / `char_limit` / `page_limit` and `format` (`prose` — the
+   default — or `fields`).
+
+3. **Address every finding for this section:**
+
+   - `word_limit_exceeded` / `char_limit_exceeded` — cut to comfortably
+     under the limit (target ~95%, not exactly 100%, to leave buffer for
+     later edits).
+   - `placeholder_text` — resolve every `TODO`/`TBD`/`FIXME`/`XXX`/`lorem
+     ipsum` and every bracketed directive (`[MAX: phone number]`,
+     `[NEED INPUT]`, `[AK: confirm]`, and similar). If a directive is
+     asking the human for a fact you don't have — a phone number, a
+     figure, a decision — leave it in place rather than inventing an
+     answer, and call it out in your summary.
+   - `markdown_in_plain_text` — only applies when `accepts_markdown:
+     false` in `grant.yaml`. Warnings (headers, emphasis, links, inline
+     code, lists) are fine to leave as-is — `grantkit build` strips them
+     cleanly for the plain-text copy blocks, so paste from the build
+     output rather than editing the source for these. Errors (tables,
+     HTML comments) don't survive that conversion — restructure them as
+     plain prose, or move a field table into a `format: fields` section.
+   - `unresolved_citation` — add the entry to `references.bib`, or fix
+     the `[@key]` typo.
+   - `budget_inconsistency` / `budget_over_total_cap` /
+     `budget_over_annual_cap` / `budget_schema_mismatch` — fix
+     `budget.yaml`, not the response file.
+   - `nsf_*` findings (NSF PAPPG content engine) — see the
+     `grantkit-writing` skill for what each rule expects.
+   - `spelling_locale` — convert to the funder's locale (`en-US` /
+     `en-GB`, from `grant.yaml` or the pack).
+   - Beyond what the linter flags: strengthen vague claims with
+     specifics and metrics, tighten passive voice, and make sure
+     Intellectual Merit / Broader Impacts (or the funder's equivalent)
+     are explicit where the pack calls for them.
+   - `format: fields` sections aren't prose — improve them by filling in
+     accurate field values, not by rewriting them as narrative.
+
+4. **Re-run the linter on this section until clean.**
+
+   ```bash
+   grantkit check --json <path>
+   ```
+
+   Repeat steps 3–4 until no `items` remain for this section, other than
+   ones that genuinely need the human per step 3.
+
+5. **Report results:**
+
+   - New word/char count vs. limit.
+   - What changed and why — one line per finding resolved.
+   - Any placeholder directives still open, and what they're waiting on.
+   - Remind the user to run `/grant-status` or `grantkit build --share`
+     when ready to see the whole proposal.
 
 ## Example
 
 User: `/grant-improve broader_impacts`
 
-Assistant reads `responses/broader_impacts.md`, improves the content, validates, and explains changes.
+Assistant runs `grantkit check --json`, filters to the `broader_impacts`
+section, reads `responses/broader_impacts.md`, resolves each finding,
+re-checks until clean, and reports the new word count and what changed.

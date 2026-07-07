@@ -1,216 +1,301 @@
 # GrantKit Workflow Skill
 
-Use this skill when working with grant proposals using the GrantKit CLI. This skill provides patterns for the pull → edit → validate → push workflow.
+Use this skill when working with grant proposals using the GrantKit CLI —
+a stateless, local-first linter and compiler for grant proposals. GrantKit
+reads files and writes files; it makes no cloud calls and no AI calls of
+its own (the only network calls are opt-in: `check --urls`, and BLS/GSA
+lookups when those API keys are set).
 
 ## Prerequisites
 
-GrantKit CLI must be installed:
 ```bash
-pip install grantkit
+pip install grantkit               # core engine
+pip install "grantkit[pdf]"        # + PDF output (WeasyPrint)
+pip install "grantkit[docx]"       # + DOCX output (python-docx)
+pip install "grantkit[mcp]"        # + MCP server for agents
+pip install "grantkit[all]"        # everything
 ```
 
-And authenticated:
-```bash
-grantkit auth login
+No login, no account, nothing to sync — a grant project is just a
+directory containing a `grant.yaml`.
+
+## The five verbs
+
+GrantKit has exactly five commands. Each takes an optional path to the
+grant directory as its last argument (default `.`).
+
+| Verb | What it does |
+|------|--------------|
+| `grantkit init [--funder PACK] [--force]` | Scaffold `grant.yaml`, `responses/`, `budget.yaml`, `references.bib`. |
+| `grantkit check [--json] [--strict] [--urls]` | Lint the proposal. Non-zero exit on errors (warnings too, with `--strict`). |
+| `grantkit build [--format md\|html\|pdf\|docx] [--share] [--output PATH]` | Compile responses into one document; always writes `status.json`. |
+| `grantkit review [--pack] [--output FILE]` | Emit a structured review packet for an AI agent to critique (no AI calls). |
+| `grantkit status [--json]` | Completion %, per-section word counts, deadline countdown. |
+
+Exit codes: `0` success · `1` `check` found errors (or warnings under
+`--strict`) · `2` usage error (no `grant.yaml`, unknown `--funder`, or a
+missing optional dependency for a `--format`).
+
+## Project layout
+
+```text
+my-grant/
+├── grant.yaml            # funder, program, deadline, section table
+├── responses/            # one Markdown file per section
+│   ├── project_summary.md
+│   └── broader_impacts.md
+├── budget.yaml            # budget line items
+└── references.bib         # BibTeX, resolved against [@key] citations
 ```
 
-## Core Workflow
+`grant.yaml`:
 
-### 1. Pull grants from cloud
+```yaml
+title: "Open-Source Policy Analysis Infrastructure"
+funder: National Science Foundation
+program: "CSSI: Elements"
+pack: nsf-pappg             # funder rule pack id — drives limits + checks
+deadline: "2026-02-15"
+accepts_markdown: true      # false = plain-text portal (see below)
+locale: en-US                # en-US | en-GB, for spelling checks
+references: references.bib
+budget: budget.yaml
 
-```bash
-grantkit sync pull
+sections:
+  - id: project_summary
+    title: Project Summary
+    file: responses/project_summary.md
+    word_limit: 300
+    required: true
+  - id: principal_investigator_details
+    title: Principal Investigator details
+    file: responses/principal_investigator_details.md
+    format: fields           # portal form fields, not pasted prose — see below
+    required: true
 ```
 
-This downloads all grants to local markdown files in the current directory structure:
-```
-my-grants/
-├── nsf-cssi/
-│   ├── grant.yaml          # Grant metadata
-│   └── responses/
-│       ├── abstract.md
-│       ├── broader_impacts.md
-│       └── technical_approach.md
-├── arnold-labor/
-└── ...
-```
-
-### 2. Edit responses
-
-Grant responses are markdown files with YAML frontmatter:
+Response files are Markdown with optional YAML frontmatter (ignored by
+both the linter and the word count):
 
 ```markdown
 ---
 title: Broader Impacts
-key: broader_impacts
-word_limit: 2500
 status: draft
 ---
-
-# Broader Impacts
 
 Your content here...
 ```
 
-Edit these files directly. The AI can read and modify them like any other file.
+## `format: prose` vs `format: fields`
 
-### 3. Validate before pushing
+Most sections are `format: prose` (the default) — free text pasted into
+one portal box, or assembled into the compiled document. Some funder
+portals instead present a section as individual typed-in fields (PI name,
+email, organisation address, and similar). Mark those sections
+`format: fields` and write them as a Field/Value Markdown table:
 
-```bash
-grantkit validate
+```markdown
+| Field | Value |
+|---|---|
+| Name | Ada Lovelace |
+| Email | ada@example.org |
+| Phone | [MAX: phone number] |
 ```
 
-Or validate a specific grant:
+`format: fields` sections are exempt from plain-text-portal linting (a
+table would otherwise trip `markdown_in_plain_text`) and `grantkit build`
+renders them verbatim as an on-screen reference — labelled "(form fields —
+enter individually)" — instead of a word-counted paste block, since you
+type them into the portal one field at a time rather than pasting a block.
+
+## What `check` catches
+
+| Rule (examples) | Level | Notes |
+|---|---|---|
+| `required_section_missing`, `required_section_empty` | error | |
+| `word_limit_exceeded`, `char_limit_exceeded` | error | From `grant.yaml`. |
+| `page_limit_estimate_exceeded` | warning | Rough estimate — confirm in the built PDF. |
+| `placeholder_text` | warning | `TODO`/`TBD`/`FIXME`/`XXX`/`lorem ipsum`, the scaffold's `[TO BE COMPLETED]`, and bracketed directives: `[MAX: phone number]`, `[AK: confirm]`, `[NEED INPUT]`. Markdown links and `[@citekey]` citations are not flagged. |
+| `markdown_in_plain_text` | warning **or** error | Only when `accepts_markdown: false`. Headers/emphasis/links/inline code/lists are **warnings** — `build` strips them cleanly, so paste from the build output, not the source file. Tables and HTML comments are **errors** — they don't survive that conversion; restructure them, or move a table into a `format: fields` section. Doesn't apply to `format: fields` sections at all. |
+| `unresolved_citation` | error | `[@key]` not in `references.bib`. |
+| `missing_references_bib`, `citation_syntax` | warning | |
+| `budget_inconsistency` | warning | Stated fringe/indirect doesn't match `rate × base`. |
+| `budget_over_total_cap`, `budget_over_annual_cap` | error | From the pack's `budget_rules`. |
+| `budget_schema_mismatch` | warning | `budget.yaml` doesn't match GrantKit's schema — arithmetic/cap checks skipped rather than crashing. |
+| `salary_above_market`, `salary_market_check` | error/warning | Only when `BLS_API_KEY` is set. |
+| `nsf_compliance`, `nsf_missing_intellectual_merit`, … | error/warning | NSF PAPPG content engine — packs with `content_engine: nsf_pappg` only. |
+| `spelling_locale` | warning | US spelling in an `en-GB` grant, or vice versa. |
+| `dead_url` | warning | `--urls` only — the only check that touches the network by default. |
+
+`check --json` emits `{"errors": N, "warnings": N, "items": [...]}` — the
+same shape as `status.json`'s `checks` block.
+
+## Placeholder conventions
+
+Leave a marker rather than inventing a fact you don't have. GrantKit's
+placeholder detector catches all of these:
+
+- `TODO`, `TBD`, `FIXME`, `XXX`, `lorem ipsum`
+- `[TO BE COMPLETED]` — what `grantkit init` stubs use
+- Bracketed directives naming who or what is needed: `[MAX: phone
+  number]`, `[AK: confirm wording]`, `[NEED INPUT]`
+
+When drafting or improving a section and you hit a fact only the human
+knows — a budget figure, a decision, a bio detail — leave one of these in
+place instead of guessing. `check` surfaces it as a `placeholder_text`
+warning so it can't slip through to submission unnoticed.
+
+## Building
+
 ```bash
-grantkit validate nsf-cssi-elements
+grantkit build --format pdf --share
 ```
 
-Validation checks:
-- Word/character limits
-- Required sections present
-- NSF PAPPG formatting rules (80+ checks)
-- Budget arithmetic
+- `--format`: `md` (default), `html`, `pdf` (needs `grantkit[pdf]`),
+  `docx` (needs `grantkit[docx]`). A missing optional dependency exits
+  `2` with a clear message, not a stack trace.
+- Plain-text portals (`accepts_markdown: false`) get labelled **copy
+  blocks** instead of one flowing document — paste each block into its
+  portal box. `format: fields` sections render verbatim in the same
+  output, labelled for manual entry instead of paste.
+- `--share` also writes a self-contained `assembled.html` review page
+  (per-section cards, word counts, status badges, check findings) — safe
+  to open locally or publish as a CI artifact.
+- Every `build` refreshes `status.json`.
 
-### 4. Check what would happen before pushing
-
-```bash
-grantkit sync status
-```
-
-This prints a plan table of what's changed locally, what's changed on
-cloud, and whether anything conflicts. Exits 2 if conflicts exist.
-Always run this before `push` when you don't know the history.
-
-### 5. Push changes back
+## Tracking status
 
 ```bash
-grantkit sync push
+grantkit status              # human table + deadline countdown
+grantkit status --json       # also writes status.json
 ```
 
-If cloud has been modified since you last pulled for any entity you're
-trying to push, `push` exits 1 with a conflict plan and does **not**
-upsert. Resolve by pulling (adopt cloud) or re-running with `--force`
-(overwrite cloud). Preview with `--dry-run` at any time.
+## `status.json`
 
-`grantkit sync watch` is still available for auto-sync during active
-editing, but prefer explicit `push` when collaborating — conflicts
-surface immediately instead of after several silent watches.
+Written by `grantkit status --json` and every `grantkit build`. The
+stable, versioned contract other tools (dashboards, CRMs, agents) read:
 
-## Common Commands
+```json
+{
+  "grantkit_version": "0.2.1",
+  "generated_at": "2026-07-07T12:00:00+00:00",
+  "grant": {
+    "title": "PolicyEngine UK",
+    "funder": "Nuffield Foundation",
+    "program": "Research, Development and Analysis Fund",
+    "deadline": "2026-01-14"
+  },
+  "completion": {
+    "sections_total": 14,
+    "sections_complete": 9,
+    "words_total": 6421,
+    "percent": 64.3
+  },
+  "sections": [
+    {
+      "id": "project_summary",
+      "title": "Project Summary",
+      "words": 240,
+      "word_limit": 250,
+      "status": "complete",
+      "issues": []
+    }
+  ],
+  "checks": { "errors": 0, "warnings": 2, "items": [] }
+}
+```
 
-| Command | Description |
-|---------|-------------|
-| `grantkit sync pull` | Download grants from cloud; updates baseline |
-| `grantkit sync push` | Upload local changes; blocks on conflicts |
-| `grantkit sync status` | Show local/cloud/conflict differences |
-| `grantkit sync diff` | Textual diffs for response files that differ |
-| `grantkit sync push --dry-run` | Preview a push without touching cloud |
-| `grantkit sync push --force` | Overwrite cloud even if conflicted |
-| `grantkit sync watch` | Auto-sync on file changes |
-| `grantkit validate` | Run all validation checks |
-| `grantkit validate <grant>` | Validate specific grant |
-| `grantkit status` | Show grant status and deadlines |
-| `grantkit list` | List all grants |
+`sections[].status` is one of `complete` / `partial` / `empty` /
+`over_limit`. New keys may appear in minor releases — ignore ones you
+don't recognize. Full contract: `docs/artifacts.md` in the grantkit repo.
 
-## Conflict-safe sync baseline
+## Funder rule packs
 
-GrantKit tracks what the cloud looked like at your last pull/push in
-`.grantkit/state.json`. This is what lets `push` detect that a
-teammate edited the cloud copy since you last pulled, and refuse to
-silently overwrite their work.
+A rule pack (`grantkit/data/funders/*.yaml`) encodes one funder's
+sections, limits, formatting rules, budget caps, portal quirks, locale,
+and review rubric. Three ship today:
 
-`.grantkit/state.json` is per-machine metadata — it should be
-gitignored. Each client rebuilds its own baseline on pull. If you
-delete it, conflict detection is downgraded to "trust local" until
-the next pull establishes a fresh baseline.
+| Pack id | Funder | Notes |
+|---|---|---|
+| `nsf-pappg` | National Science Foundation | PAPPG 24-1; full content engine + 5-criterion merit-review rubric. |
+| `nuffield-rda` | Nuffield Foundation | RDA full application; `en-GB`; plain-text portal. |
+| `pbif` | Public Benefit Innovation Fund | Six-section narrative, 8 pages combined; 5-criterion reviewer rubric; no published per-section limits. |
 
-## Working with Responses
+`grantkit init --funder <id>` scaffolds from one. Never invent a limit a
+pack doesn't publish — a missing limit means unknown, not unlimited.
 
-When asked to improve a grant response:
+## Reviewing
 
-1. Read the response file to understand current content
-2. Check the `word_limit` in frontmatter
-3. Make improvements while respecting the limit
-4. Run `grantkit validate` to verify compliance
-5. Use `grantkit sync push` when ready
+```bash
+grantkit review --pack | claude -p "Review this proposal against the rubric."
+```
 
-## File Locations
+Emits a JSON packet — funder rubric, assembled section content, and
+current check results. GrantKit makes no AI calls; the agent on the
+receiving end does the actual review. See `/grant-review`.
 
-Grants are stored in the directory specified by `grantkit config get grants_dir` (default: `~/grants` or current working directory if a `.grantkit` folder exists).
+## MCP server
+
+```bash
+pip install "grantkit[mcp]"
+grantkit-mcp          # stdio transport
+```
+
+Registration:
+
+```json
+{ "mcpServers": { "grantkit": { "command": "grantkit-mcp" } } }
+```
+
+Tools: `grant_check(path)`, `grant_status(path)`, `grant_build(path,
+format)` — each returns the same JSON the CLI emits.
+
+## CI for grants
+
+```yaml
+# .github/workflows/grant.yml
+name: Grant
+on: [push, pull_request]
+jobs:
+  grantkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: GrantKit/grantkit@v0.2.1
+        with:
+          path: .          # directory containing grant.yaml
+          strict: "false"  # "true" also fails the job on warnings
+```
+
+Errors always fail the job; `assembled.html`, `status.json`, and
+`check.json` upload as artifacts on every run regardless of outcome.
+
+## Version control with Git (optional but recommended)
+
+A grant project is a plain directory — track it with Git like any other
+codebase, with full history, branches, and PRs for review.
+
+```bash
+git init
+git add . && git commit -m "Initial grant scaffold"
+
+# ... draft with Claude Code, an editor, whatever ...
+
+git add . && git commit -m "Draft broader impacts"
+grantkit check                # confirm it's still clean
+grantkit build --share        # generate a review page before circulating
+```
+
+Local files are the only source of truth — there's no cloud copy to drift
+out of sync with, so ordinary Git workflows (feature branches for drafts,
+PRs for collaborator review) apply without any GrantKit-specific conflict
+handling.
 
 ## Tips
 
-- Always pull before starting work to get latest changes
-- Validate frequently during editing, not just at the end
-- Use `grantkit sync watch` for real-time collaboration
-- Check `grant.yaml` for deadlines and submission requirements
-
-## Version Control with Git (Optional)
-
-GrantKit stores grants as local markdown files, which means you can track them with Git for full version history, branching, and collaboration via GitHub.
-
-### Setting Up Git for Your Grants
-
-```bash
-# Navigate to your grants directory
-cd ~/grants  # or wherever grantkit stores files
-
-# Initialize git repo
-git init
-
-# Create .gitignore (optional - exclude any local config)
-echo ".grantkit-local" > .gitignore
-
-# Initial commit
-git add .
-git commit -m "Initial grant setup"
-
-# (Optional) Push to GitHub for backup/collaboration
-gh repo create my-grants --private --source=. --push
-```
-
-### Recommended Git Workflow
-
-```bash
-# Start of work session
-grantkit sync pull              # Get latest from GrantKit cloud
-git add . && git commit -m "Sync from cloud"
-
-# ... do your editing with Claude Code, Cursor, etc ...
-
-# Before pushing back
-git add . && git commit -m "Improve broader impacts section"
-grantkit validate               # Check compliance
-grantkit sync status            # Confirm nothing on cloud has moved
-grantkit sync push              # Upload to cloud; blocks on conflicts
-
-# End of session
-git push                        # Backup to GitHub
-```
-
-### Branching for Draft Versions
-
-```bash
-# Create a branch for experimental changes
-git checkout -b radical-rewrite
-
-# Make big changes...
-# If they work out:
-git checkout main
-git merge radical-rewrite
-
-# If not:
-git checkout main
-git branch -D radical-rewrite
-```
-
-### Collaboration via GitHub
-
-If multiple people are working on a grant:
-
-1. Share the GitHub repo (add collaborators)
-2. Each person works on their branch
-3. Use pull requests to review changes
-4. Merge to main, then `grantkit sync push` to update cloud
-
-**Note:** GrantKit cloud is the source of truth for the web app. Git is for local version history and backup. Always `grantkit sync pull` before starting work to avoid conflicts.
+- Run `grantkit check` after every edit, not just before submission.
+- `grantkit status` for a quick read on what's left.
+- `grantkit build --share` early and often — the review page catches
+  layout and formatting issues text alone won't show.
+- Check `grant.yaml` for the deadline and required sections before
+  diving into a specific one.
